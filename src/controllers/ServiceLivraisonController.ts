@@ -43,12 +43,6 @@ export class ServiceLivraisonController extends BaseController {
       const { service_id, product_id, quantite } = req.body;
       const qte = parseInt(quantite);
 
-      // Le manager peut librement transférer du stock vers un service de
-      // livraison OU en retirer (correction d'erreur, retour au stock
-      // général) — décision produit : plus de restriction spécifique au
-      // manager ici. Deux limites objectives subsistent : le stock général
-      // disponible pour un transfert positif, et le stock du service pour
-      // un retrait (impossible de retirer plus qu'il n'y a).
       const stockGeneral = await Stock.findOne({ where: { product_id }, transaction });
       const disponible = stockGeneral ? stockGeneral.quantite : 0;
 
@@ -114,12 +108,7 @@ export class ServiceLivraisonController extends BaseController {
         : `${Math.abs(qte)} unité(s) retirée(s) du service et restituée(s) au stock général`;
       this.success(res, stockFinal, messageResultat);
     } catch (err: any) {
-      // La transaction peut déjà avoir été commitée/rollback si l'erreur
-      // vient d'après (relecture du stock, notification) : ne pas
-      // retenter dessus, Sequelize lèverait "Transaction cannot be rolled
-      // back because it has been finished". (Transaction.finished existe
-      // à l'exécution mais n'est pas dans les types publics de Sequelize —
-      // tsc le rejette, d'où ce flag local.)
+      
       if (!transactionTerminee) await transaction.rollback();
       console.error('Erreur ajouterStock:', err.message);
       this.error(res, 'Erreur');
@@ -227,13 +216,15 @@ export class ServiceLivraisonController extends BaseController {
       serviceId: string; nom: string; actif: boolean;
       nombreCommandes: number; nombreProduitsLivres: number; valeurProduitsLivres: number;
       fraisLivraisonTotal: number; coutRevientTotal: number; commissionTotal: number;
+      repartitionFrais: Map<number, number>; // montant du frais -> nombre de livraisons à ce montant
     }>();
 
     for (const s of services) {
       parService.set(s.id, {
         serviceId: s.id, nom: s.nom, actif: s.actif,
         nombreCommandes: 0, nombreProduitsLivres: 0, valeurProduitsLivres: 0,
-        fraisLivraisonTotal: 0, coutRevientTotal: 0, commissionTotal: 0
+        fraisLivraisonTotal: 0, coutRevientTotal: 0, commissionTotal: 0,
+        repartitionFrais: new Map()
       });
     }
 
@@ -245,7 +236,8 @@ export class ServiceLivraisonController extends BaseController {
         parService.set(service.id, {
           serviceId: service.id, nom: service.nom, actif: true,
           nombreCommandes: 0, nombreProduitsLivres: 0, valeurProduitsLivres: 0,
-          fraisLivraisonTotal: 0, coutRevientTotal: 0, commissionTotal: 0
+          fraisLivraisonTotal: 0, coutRevientTotal: 0, commissionTotal: 0,
+          repartitionFrais: new Map()
         });
       }
 
@@ -254,13 +246,15 @@ export class ServiceLivraisonController extends BaseController {
       const valeur = (lignes || []).reduce((s, l) => s + Number(l.prix_unitaire_reel) * l.quantite, 0);
       const coutRevient = (lignes || []).reduce((s, l) => s + (l.produit ? Number(l.produit.cout_revient) * l.quantite : 0), 0);
       const nbProduits = (lignes || []).reduce((s, l) => s + l.quantite, 0);
+      const frais = Number(c.frais_livraison);
 
       entree.nombreCommandes += 1;
       entree.nombreProduitsLivres += nbProduits;
       entree.valeurProduitsLivres += valeur;
-      entree.fraisLivraisonTotal += Number(c.frais_livraison);
+      entree.fraisLivraisonTotal += frais;
       entree.coutRevientTotal += coutRevient;
       entree.commissionTotal += Number(c.commission_commercial);
+      entree.repartitionFrais.set(frais, (entree.repartitionFrais.get(frais) || 0) + 1);
     }
 
     return Array.from(parService.values()).map(e => {
@@ -277,6 +271,11 @@ export class ServiceLivraisonController extends BaseController {
         fraisLivraisonTotal: Math.round(e.fraisLivraisonTotal),
         montantAPercevoir: Math.round(montantAPercevoir),
         beneficeNet: Math.round(beneficeNet),
+        // Nombre de livraisons par montant de frais (1000 FCFA, 1500 FCFA...)
+        // pour ce service, triées par montant croissant.
+        repartitionFrais: Array.from(e.repartitionFrais.entries())
+          .map(([montant, nombre]) => ({ montant, nombre }))
+          .sort((a, b) => a.montant - b.montant),
       };
     }).sort((a, b) => b.valeurProduitsLivres - a.valeurProduitsLivres);
   }
