@@ -125,9 +125,33 @@ export class NotificationController {
       });
     } catch (error) {
       console.error('❌ Erreur removeToken:', error);
-      res.status(500).json({ 
-        success: false, 
-        message: '❌ Erreur lors de la suppression du token' 
+      res.status(500).json({
+        success: false,
+        message: '❌ Erreur lors de la suppression du token'
+      });
+    }
+  };
+
+  /**
+   * 🗑️ Supprimer TOUS les tokens de l'utilisateur connecté (désactivation
+   * des notifications) — pas seulement celui de l'appareil actif.
+   * Route: DELETE /api/notifications/tokens
+   * Access: Tous utilisateurs authentifiés
+   */
+  removeAllMyTokens = async (req: Request, res: Response): Promise<void> => {
+    try {
+      const userId = (req as any).utilisateur.id;
+      const nombreSupprimes = await this.notificationService.removeAllTokens(userId);
+
+      res.status(200).json({
+        success: true,
+        message: `✅ ${nombreSupprimes} token(s) supprimé(s)`
+      });
+    } catch (error) {
+      console.error('❌ Erreur removeAllMyTokens:', error);
+      res.status(500).json({
+        success: false,
+        message: '❌ Erreur lors de la suppression des tokens'
       });
     }
   };

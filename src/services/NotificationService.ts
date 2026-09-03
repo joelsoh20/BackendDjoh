@@ -203,4 +203,22 @@ export class NotificationService {
       throw new Error('Erreur lors de la suppression du token');
     }
   }
+
+  /**
+   * 🗑️ Supprimer TOUS les tokens d'un utilisateur (désactivation des
+   * notifications depuis les paramètres). Un même compte peut accumuler
+   * plusieurs tokens au fil du temps (Expo Go, plusieurs installations,
+   * plusieurs appareils) : ne retirer que le token de l'appareil actif
+   * laissait les autres continuer à recevoir des notifications.
+   */
+  async removeAllTokens(userId: string): Promise<number> {
+    try {
+      const result = await NotificationToken.destroy({ where: { user_id: userId } });
+      console.log(`✅ ${result} token(s) supprimé(s) pour l'utilisateur ${userId}`);
+      return result;
+    } catch (error) {
+      console.error('❌ Erreur removeAllTokens:', error);
+      throw new Error('Erreur lors de la suppression des tokens');
+    }
+  }
 }

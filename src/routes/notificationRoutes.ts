@@ -9,6 +9,7 @@ const controller = new NotificationController();
 // 🔓 Routes accessibles à tous les utilisateurs authentifiés
 router.post('/register', auth, controller.registerToken);
 router.delete('/token', auth, controller.removeToken);
+router.delete('/tokens', auth, controller.removeAllMyTokens);
 
 // 🔒 Routes réservées aux managers/admins
 router.post('/send', auth, adminOrManager, controller.sendToUser);

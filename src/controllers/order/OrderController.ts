@@ -23,6 +23,16 @@ export class OrderController extends BaseController {
       const where: any = {};
       if (statut && statut !== 'tous') where.statut = statut;
 
+      // Un commercial ne doit voir que ses propres commandes (son
+      // historique), jamais celles des autres — contrairement à
+      // admin/manager qui ont besoin de tout voir sur cet écran. On force
+      // ce filtre depuis l'utilisateur authentifié (jamais depuis la
+      // requête), impossible à contourner en manipulant les query params.
+      const utilisateur = (req as any).utilisateur;
+      if (utilisateur.role === 'commercial') {
+        where.commercial_id = utilisateur.id;
+      }
+
       const commandes = await this.commandeRepo.findAllWithRelations({
         where,
         order: [['date_creation', 'DESC']],
@@ -47,6 +57,12 @@ export class OrderController extends BaseController {
         ]
       });
       if (!commande) return this.notFound(res, 'Commande non trouvée');
+
+      const utilisateur = (req as any).utilisateur;
+      if (utilisateur.role === 'commercial' && commande.commercial_id !== utilisateur.id) {
+        return this.forbidden(res, 'Vous ne pouvez consulter que vos propres commandes');
+      }
+
       this.success(res, commande);
     } catch (err) {
       this.error(res, 'Erreur lors de la récupération');
