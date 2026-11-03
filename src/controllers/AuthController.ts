@@ -38,7 +38,16 @@ export class AuthController extends BaseController {
     
     if (!result.success) {
       const errorMessage = result.message || 'Identifiants incorrects';
-      
+
+      if (result.bloque) {
+        const minutes = result.minutesRestantes || 30;
+        res.status(429).json({
+          success: false,
+          message: `🔒 Trop de tentatives. Compte bloqué, réessayez dans ${minutes} minute${minutes > 1 ? 's' : ''}.`
+        });
+        return;
+      }
+
       if (errorMessage.includes('Identifiant')) {
         res.status(401).json({ 
           success: false, 
@@ -47,7 +56,9 @@ export class AuthController extends BaseController {
       } else if (errorMessage.includes('Mot de passe')) {
         res.status(401).json({ 
           success: false, 
-          message: '❌ Mot de passe incorrect' 
+          message: result.tentativesRestantes !== undefined
+            ? `❌ Mot de passe incorrect (${result.tentativesRestantes} tentative${result.tentativesRestantes > 1 ? 's' : ''} restante${result.tentativesRestantes > 1 ? 's' : ''})`
+            : '❌ Mot de passe incorrect'
         });
       } else {
         res.status(401).json({ 

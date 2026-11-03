@@ -126,19 +126,11 @@ export class ClosingService {
 
       // 4bis. Bonus mensuel par commercial, selon les paliers configurés
       // par l'admin (voir BonusService) et le nombre de commandes
-      // SOUMISES dans le mois — même métrique que le dashboard commercial
-      // en temps réel, pas seulement les commandes livrées : un
-      // commercial actif est récompensé même si une partie de ses
-      // commandes a fini annulée.
-      const commandesSoumisesMois = await Commande.findAll({
-        where: { date_creation: { [Op.between]: [debutMois, finMois] } },
-        attributes: ['id', 'commercial_id'],
-        include: [{ model: User, as: 'commercial', attributes: ['id', 'nom'] }],
-        transaction
-      });
-
+      // LIVRÉES et payées dans le mois — même métrique que le dashboard
+      // commercial et le classement : une commande ne compte que lorsqu'elle
+      // est livrée.
       const commandesParCommercial: Record<string, { nom: string; count: number }> = {};
-      for (const c of commandesSoumisesMois) {
+      for (const c of commandesLivrees) {
         const commercial = (c as any).commercial;
         if (!commercial) continue;
         if (!commandesParCommercial[commercial.id]) {

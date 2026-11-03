@@ -45,7 +45,9 @@ export class OrderDashboardController extends OrderController {
 
       const recues = commandesSoumisesMois.filter(c => c.statut === 'recue').length;
       const annulees = commandesSoumisesMois.filter(c => c.statut === 'annulee').length;
-      const totalCommandesMois = commandesSoumisesMois.length;
+      // Une commande ne compte (compteur du mois et bonus) que lorsqu'elle
+      // est livrée et payée, dans le mois de sa livraison.
+      const totalCommandesMois = commandesLivreesMois.length;
 
       const commandesLivrees = commandesLivreesMois.length;
       const commissionTotale = commandesLivreesMois.reduce(
@@ -60,21 +62,19 @@ export class OrderDashboardController extends OrderController {
 
       // Bonus mensuel selon les paliers configurés par l'admin pour ce
       // commercial (voir BonusService) — basé sur le nombre de commandes
-      // SOUMISES ce mois (totalCommandesMois), comme c'était déjà le cas
-      // avec l'ancien seuil fixe (110 → 10000 FCFA) que ceci remplace.
+      // LIVRÉES ce mois (totalCommandesMois).
       const { montant: bonus, palierAtteint, prochainPalier } = await this.bonusService.calculerBonus(userId, totalCommandesMois);
 
       // Évolution sur 6 mois (par mois de LIVRAISON)
       const evolution = [];
       for (let i = 5; i >= 0; i--) {
         const debut = new Date(maintenant.getFullYear(), maintenant.getMonth() - i, 1);
-        const fin = i === 0
-          ? maintenant
-          : new Date(maintenant.getFullYear(), maintenant.getMonth() - i + 1, 0);
+        // Fin EXCLUE (1er du mois suivant) pour ne pas perdre le dernier jour.
+        const fin = new Date(maintenant.getFullYear(), maintenant.getMonth() - i + 1, 1);
 
         const commandesPeriode = commandesLivrees6Mois.filter((c: any) => {
           const date = new Date(c.date_statut_livree);
-          return date >= debut && date <= fin;
+          return date >= debut && date < fin;
         });
 
         evolution.push({

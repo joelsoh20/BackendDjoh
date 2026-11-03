@@ -32,8 +32,8 @@ export class App {
     .filter(Boolean);
 
   const originesAutorisees = [
-    // 'http://localhost:3000',   // test local de la PWA (npm run serve:web)
-    // 'http://localhost:8081',   // expo start --web
+    'http://localhost:5000',   // test local de la PWA (npm run serve:web)
+    'http://localhost:8081',   // expo start --web
     'https://ndjohagogo.netlify.app', // backend déployé sur Render
     ...originesEnv,
   ];
