@@ -1,4 +1,3 @@
-import { CommandeRepository } from '../repositories/CommandeRepository';
 import { ChargeRepository } from '../repositories/ChargeRepository';
 import { Commande } from '../models/Commande';
 import { CommandeLigne } from '../models/CommandeLigne';
@@ -7,11 +6,9 @@ import { ServiceLivraison } from '../models/ServiceLivraison';
 import { Op } from 'sequelize';
 
 export class DashboardService {
-  private commandeRepo: CommandeRepository;
   private chargeRepo: ChargeRepository;
 
   constructor() {
-    this.commandeRepo = new CommandeRepository();
     this.chargeRepo = new ChargeRepository();
   }
 
@@ -25,25 +22,35 @@ export class DashboardService {
     const debutSemaine = new Date(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate() - maintenant.getDay());
     const debutMois = new Date(maintenant.getFullYear(), maintenant.getMonth(), 1);
     const debutAnnee = new Date(maintenant.getFullYear(), 0, 1);
-    const debutSemestre = new Date(maintenant.getFullYear(), maintenant.getMonth() - 6, 1);
+    // 6 mois, mois en cours inclus
+    const debutSemestre = new Date(maintenant.getFullYear(), maintenant.getMonth() - 5, 1);
 
-    const [
-      statsJour, statsHier, statsSemaine, statsMois,
-      statsAnnee, statsSemestre, topProduits, evolution, charges,
-      ventesServiceJour, ventesServiceHier
-    ] = await Promise.all([
-      this.getStatsPeriode(debutJour, finJour),
-      this.getStatsPeriode(debutHier, finHier),
-      this.getStatsPeriode(debutSemaine, finJour),
-      this.getStatsPeriode(debutMois, finJour),
-      this.getStatsPeriode(debutAnnee, finJour),
-      this.getStatsPeriode(debutSemestre, finJour),
-      this.getTopProduits(debutMois, finJour),
-      this.getEvolution(debutSemestre, finJour),
-      this.chargeRepo.findByPeriode(debutMois, finJour),
-      this.getVentesParService(debutJour, finJour),
-      this.getVentesParService(debutHier, finHier)
+    // Une seule lecture des commandes, depuis la plus ancienne des dates de début.
+    // Toutes les périodes sont ensuite calculées en mémoire.
+    const debutChargement = new Date(Math.min(
+      debutHier.getTime(), debutSemaine.getTime(), debutSemestre.getTime(), debutAnnee.getTime()
+    ));
+
+    const [commandes, charges] = await Promise.all([
+      this.getCommandesLivrees(debutChargement, finJour),
+      this.chargeRepo.findByPeriode(debutMois, finJour)
     ]);
+
+    const entre = (debut: Date, fin: Date) => commandes.filter(c => {
+      const date = new Date((c as any).date_statut_livree);
+      return date >= debut && date < fin;
+    });
+
+    const statsJour = this.getStatsPeriode(entre(debutJour, finJour));
+    const statsHier = this.getStatsPeriode(entre(debutHier, finHier));
+    const statsSemaine = this.getStatsPeriode(entre(debutSemaine, finJour));
+    const statsMois = this.getStatsPeriode(entre(debutMois, finJour));
+    const statsAnnee = this.getStatsPeriode(entre(debutAnnee, finJour));
+    const statsSemestre = this.getStatsPeriode(entre(debutSemestre, finJour));
+    const topProduits = this.getTopProduits(entre(debutMois, finJour));
+    const evolution = this.getEvolution(debutSemestre, finJour, entre);
+    const ventesServiceJour = this.getVentesParService(entre(debutJour, finJour));
+    const ventesServiceHier = this.getVentesParService(entre(debutHier, finHier));
 
     const totalCharges = charges.reduce((sum, c) => sum + Number(c.montant), 0);
     const joursEcoules = Math.ceil((maintenant.getTime() - debutAnnee.getTime()) / (1000 * 60 * 60 * 24));
@@ -78,25 +85,26 @@ export class DashboardService {
     };
   }
 
-  /**
-   * Ventes (commandes livrées) regroupées par service de livraison sur une
-   * période donnée. Utilisé pour le dashboard (jour/veille) et peut servir
-   * de base à d'autres vues par service.
-   */
-  private async getVentesParService(debut: Date, fin: Date) {
-    const commandes = await Commande.findAll({
+  /** Commandes livrées entre deux dates, avec leurs lignes, produits et service. */
+  private async getCommandesLivrees(debut: Date, fin: Date): Promise<Commande[]> {
+    return Commande.findAll({
       where: {
         statut: 'livree_payee',
-        date_statut_livree: { [Op.between]: [debut, fin] }
+        date_statut_livree: { [Op.gte]: debut, [Op.lt]: fin }
       },
       include: [
-        { model: CommandeLigne, as: 'lignes' },
+        { model: CommandeLigne, as: 'lignes', include: [{ model: Product, as: 'produit' }] },
         { model: ServiceLivraison, as: 'service_livraison', attributes: ['id', 'nom'] }
       ]
     });
+  }
 
-    console.log(`[getVentesParService] ${debut.toISOString()} → ${fin.toISOString()} : ${commandes.length} commande(s) livrée(s) trouvée(s)`);
-
+  /**
+   * Ventes (commandes livrées) regroupées par service de livraison.
+   * Utilisé pour le dashboard (jour/veille) et peut servir de base à d'autres
+   * vues par service.
+   */
+  private getVentesParService(commandes: Commande[]) {
     const parService = new Map<string, { serviceId: string; nom: string; montant: number; nombreCommandes: number }>();
 
     for (const c of commandes) {
@@ -119,9 +127,7 @@ export class DashboardService {
       .sort((a, b) => b.montant - a.montant);
   }
 
-  private async getStatsPeriode(debut: Date, fin: Date) {
-    const commandes = await this.commandeRepo.findByPeriode(debut, fin, 'livree_payee');
-
+  private getStatsPeriode(commandes: Commande[]) {
     let chiffreAffaires = 0;
     let beneficeNet = 0;
 
@@ -148,15 +154,7 @@ export class DashboardService {
     };
   }
 
-  private async getTopProduits(debut: Date, fin: Date) {
-    const commandes = await Commande.findAll({
-      where: {
-        statut: 'livree_payee',
-        date_statut_livree: { [Op.between]: [debut, fin] }
-      },
-      include: [{ model: CommandeLigne, as: 'lignes', include: [{ model: Product, as: 'produit' }] }],
-    });
-
+  private getTopProduits(commandes: Commande[]) {
     const produitsMap = new Map<string, { id: string; nom: string; ca: number; nombre: number }>();
 
     for (const c of commandes) {
@@ -183,20 +181,18 @@ export class DashboardService {
       .map(p => ({ ...p, chiffreAffaires: Math.round(p.ca) }));
   }
 
-  private async getEvolution(debut: Date, fin: Date) {
+  private getEvolution(debut: Date, fin: Date, entre: (debut: Date, fin: Date) => Commande[]) {
+    const moisNoms = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
     const evolution = [];
     const current = new Date(debut);
 
-    while (current <= fin) {
-      const debutMois = new Date(current.getFullYear(), current.getMonth(), 1);
-      const finMois = new Date(current.getFullYear(), current.getMonth() + 1, 0);
+    while (current < fin) {
+      // Borne haute exclue = 1er du mois suivant, pour inclure tout le dernier jour.
+      const moisSuivant = new Date(current.getFullYear(), current.getMonth() + 1, 1);
 
-      const stats = await this.getStatsPeriode(debutMois, finMois);
-
-      const moisNoms = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc'];
       evolution.push({
         mois: `${moisNoms[current.getMonth()]} ${current.getFullYear()}`,
-        ...stats
+        ...this.getStatsPeriode(entre(current, moisSuivant))
       });
 
       current.setMonth(current.getMonth() + 1);

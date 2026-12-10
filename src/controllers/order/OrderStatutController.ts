@@ -53,6 +53,14 @@ export class OrderStatutController extends OrderController {
       const lignes = (commande as any).lignes as CommandeLigne[];
       const statutOriginal = commande.statut;
 
+      // Une commande livrée ne change de statut que par « annuler » (qui
+      // restitue le stock) : la repasser directement en recue/validee
+      // fausserait le stock du service de livraison.
+      if (statutOriginal === 'livree_payee' && statut !== 'livree_payee' && statut !== 'annulee') {
+        await transaction.rollback();
+        return this.badRequest(res, 'Commande déjà livrée : annulez la livraison pour la modifier');
+      }
+
       if (statut === 'livree_payee') {
         // Idempotence : la commande est déjà livrée, on ne rejoue pas le
         // mouvement de stock ni le recalcul de commission. Sans cette

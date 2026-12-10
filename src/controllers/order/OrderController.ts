@@ -183,7 +183,7 @@ export class OrderController extends BaseController {
       if (commande.statut !== 'recue') { await transaction.rollback(); return this.badRequest(res, 'Commande déjà traitée'); }
       if (commande.cloture_id) { await transaction.rollback(); return this.badRequest(res, 'Commande clôturée'); }
 
-      const { client_nom, client_telephone, client_quartier, product_id, quantite, prix_unitaire_reel, lignes: nouvellesLignes } = req.body;
+      const { client_nom, client_telephone, client_quartier, product_id, quantite, prix_unitaire_reel, lignes: nouvellesLignes, prix_total } = req.body;
 
       const champsCommande: any = {};
       if (client_nom !== undefined) champsCommande.client_nom = client_nom;
@@ -196,16 +196,24 @@ export class OrderController extends BaseController {
       if (Array.isArray(nouvellesLignes) && nouvellesLignes.length > 0) {
         // Remplacement complet des lignes (multi-produits)
         await CommandeLigne.destroy({ where: { commande_id: commande.id }, transaction });
+
+        // Même règle qu'à la création : le montant à percevoir saisi fait foi
+        // et il est réparti sur les lignes au prorata ; sans montant, on
+        // retombe sur la somme des lignes.
+        const totalLignes = nouvellesLignes.reduce((sum: number, l: any) => sum + Number(l.prix_unitaire_reel) * (l.quantite || 1), 0);
+        const prixFinal = Number(prix_total) > 0 ? Number(prix_total) : totalLignes;
+
         for (const l of nouvellesLignes) {
+          const qte = l.quantite || 1;
+          const proportion = totalLignes > 0 ? (Number(l.prix_unitaire_reel) * qte) / totalLignes : 1 / nouvellesLignes.length;
           await CommandeLigne.create({
             commande_id: commande.id,
             product_id: l.product_id,
-            quantite: l.quantite || 1,
-            prix_unitaire_reel: l.prix_unitaire_reel,
+            quantite: qte,
+            prix_unitaire_reel: Math.round(Math.round(prixFinal * proportion) / qte),
           }, { transaction });
         }
-        const nouveauTotal = nouvellesLignes.reduce((sum: number, l: any) => sum + Number(l.prix_unitaire_reel) * (l.quantite || 1), 0);
-        await commande.update({ prix_total: Math.round(nouveauTotal) }, { transaction });
+        await commande.update({ prix_total: Math.round(prixFinal) }, { transaction });
       } else {
         // Compatibilité : édition de la première ligne uniquement
         const lignesActuelles = (commande as any).lignes as CommandeLigne[];

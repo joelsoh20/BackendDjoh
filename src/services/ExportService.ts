@@ -62,7 +62,7 @@ export class ExportService {
     return `/exports/${filename}`;
   }
 
-  async generatePDF(mois?: number, annee?: number): Promise<string> {
+  async generatePDF(mois?: number, annee?: number, avecBenefice = false): Promise<string> {
     const maintenant = new Date();
     const m = mois || maintenant.getMonth() + 1;
     const a = annee || maintenant.getFullYear();
@@ -76,7 +76,8 @@ export class ExportService {
     });
 
     // Génération d'un vrai PDF
-    const filename = `Rapport_${m}_${a}.pdf`;
+    // Nom distinct : la version admin ne doit pas être resservie à un manager.
+    const filename = `Rapport_${m}_${a}${avecBenefice ? '_admin' : ''}.pdf`;
     const filepath = path.join(this.exportDir, filename);
     const moisNoms = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 
@@ -98,7 +99,7 @@ export class ExportService {
         doc.fillColor('#000').fontSize(12).font('Helvetica-Bold').text('Chiffres clés');
         doc.moveDown(0.5);
         this.ligneCle(doc, 'Chiffre d\'affaires total', `${Number(closing.ca_total).toLocaleString('fr-FR')} FCFA`);
-        this.ligneCle(doc, 'Bénéfice net', `${Number(closing.benefice_net_total).toLocaleString('fr-FR')} FCFA`);
+        if (avecBenefice) this.ligneCle(doc, 'Bénéfice net',`${Number(closing.benefice_net_total).toLocaleString('fr-FR')} FCFA`);
         this.ligneCle(doc, 'Clôturé par', (closing as any).cloturePar?.nom || '-');
         this.ligneCle(doc, 'Date de clôture', new Date(closing.date_cloture).toLocaleDateString('fr-FR'));
 

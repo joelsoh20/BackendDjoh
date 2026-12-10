@@ -24,7 +24,8 @@ export class ExportController extends BaseController {
       const { mois, annee } = req.query;
       const relativeUrl = await this.exportService.generatePDF(
         mois ? parseInt(mois as string) : undefined,
-        annee ? parseInt(annee as string) : undefined
+        annee ? parseInt(annee as string) : undefined,
+        (req as any).utilisateur?.role === 'admin'
       );
       this.success(res, { url: `${req.protocol}://${req.get('host')}${relativeUrl}` });
     } catch (err) {

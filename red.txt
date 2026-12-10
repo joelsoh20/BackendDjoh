@@ -162,4 +162,19 @@ CREATE TABLE order_comments (
   date_creation TIMESTAMPTZ DEFAULT NOW()
 );
 
+Pour avoir le nombre de commandes livrées aujourd'hui par quartier pour le service Ndjoh express Douala, utilise :
+SELECT
+    c.client_quartier,
+    COUNT(c.id) AS nombre_livraisons
+FROM commandes c
+INNER JOIN services_livraison sl
+    ON c.service_livraison_id = sl.id
+WHERE c.statut = 'livree_payee'
+  AND sl.nom = 'Ndjoh express Douala'
+  AND c.date_statut_livree >= CURRENT_DATE
+  AND c.date_statut_livree < CURRENT_DATE + INTERVAL '1 day'
+GROUP BY c.client_quartier
+ORDER BY nombre_livraisons DESC;
+
+
 

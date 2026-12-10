@@ -12,9 +12,13 @@ import serviceLivraisonRoutes from './serviceLivraisonRoutes';
 import statsRoutes from './statsRoutes';
 import orderCommentRoutes from './orderCommentRoutes'; 
 import notificationRoutes from './notificationRoutes';
+import { masquerBenefices } from '../middlewares/masquerBenefices';
 
 
 const router = Router();
+
+// Doit rester avant les routes : retire les bénéfices pour tout non-admin.
+router.use(masquerBenefices);
 
 router.use('/auth', authRoutes);
 router.use('/utilisateurs', userRoutes);
